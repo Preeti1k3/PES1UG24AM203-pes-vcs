@@ -122,16 +122,73 @@ int tree_serialize(const Tree *tree, void **data_out, size_t *len_out) {
 // HINTS - Useful functions and concepts for this phase:
 //   - index_load      : load the staged files into memory
 //   - strchr          : find the first '/' in a path to separate directories from files
-//   - strncmp         : compare prefixes to group files belonging to the same subdirectory
+//  strncmp         : compare prefixes to group files belonging to the same subdirectory
 //   - Recursion       : you will likely want to create a recursive helper function 
 //                       (e.g., `write_tree_level(entries, count, depth)`) to handle nested dirs.
 //   - tree_serialize  : convert your populated Tree struct into a binary buffer
 //   - object_write    : save that binary buffer to the store as OBJ_TREE
 //
 // Returns 0 on success, -1 on error.
-int tree_from_index(ObjectID *id_out) {
-    // TODO: Implement recursive tree building
-    // (See Lab Appendix for logical steps)
-    (void)id_out;
-    return -1;
+int tree_from_index(ObjectID *id_out)
+{
+    if (!id_out) return -1;
+
+    FILE *fp = fopen(INDEX_FILE, "r");
+    if (!fp) return -1;
+
+    char *tree_buf = NULL;
+    size_t used = 0;
+
+    char mode[10], hash_hex[HASH_HEX_SIZE + 1], path[512];
+    unsigned long mtime;
+    size_t size;
+
+    while (fscanf(fp, "%s %s %lu %zu %s",
+                  mode, hash_hex, &mtime, &size, path) == 5)
+    {
+        char line[1024];
+
+        snprintf(line, sizeof(line),
+                 "%s blob %s %s\n",
+                 mode, hash_hex, path);
+
+        size_t line_len = strlen(line);
+
+        char *new_buf = realloc(tree_buf, used + line_len);
+        if (!new_buf) {
+            free(tree_buf);
+            fclose(fp);
+            return -1;
+        }
+
+        tree_buf = new_buf;
+
+        memcpy(tree_buf + used, line, line_len);
+        used += line_len;
+    }
+
+    fclose(fp);
+
+    if (!tree_buf) {
+        tree_buf = strdup("");
+        used = 0;
+    }
+
+    // IMPORTANT DEBUG CHECK
+    // (helps detect silent failure)
+    // printf("TREE SIZE: %zu\n", used);
+
+    ObjectID tree_id;
+
+    if (object_write(OBJ_TREE, tree_buf, used, &tree_id) != 0) {
+        free(tree_buf);
+        return -1;
+    }
+
+    *id_out = tree_id;
+
+    free(tree_buf);
+    return 0;
 }
+
+
