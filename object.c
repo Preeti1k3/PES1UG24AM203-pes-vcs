@@ -93,18 +93,76 @@ int object_exists(const ObjectID *id) {
 
 //
 // Returns 0 on success, -1 on error.
-int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out) {
-    // TODO: Implement
-    (void)type; (void)data; (void)len; (void)id_out;
-    return -1;
+int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out)
+{
+    const char *type_str =
+        (type == OBJ_BLOB) ? "blob" :
+        (type == OBJ_TREE) ? "tree" :
+        (type == OBJ_COMMIT) ? "commit" : NULL;
+
+    if (!type_str) return -1;
+
+    // ─── Build header ─────────────────────────────────────────────
+    char header[64];
+    int header_len = snprintf(header, sizeof(header), "%s %zu", type_str, len);
+
+    size_t full_len = header_len + 1 + len;
+
+    char *full = malloc(full_len);
+    if (!full) return -1;
+
+    memcpy(full, header, header_len);
+    full[header_len] = '\0';
+    memcpy(full + header_len + 1, data, len);
+
+    // ─── Compute hash (IMPORTANT: use provided function) ───────────
+    compute_hash(full, full_len, id_out);
+
+    char path[256];
+    object_path(id_out, path, sizeof(path));
+
+    // ─── Create shard directory ────────────────────────────────────
+    char dir[256];
+    snprintf(dir, sizeof(dir), "%s", path);
+
+    char *last_slash = strrchr(dir, '/');
+    if (last_slash) *last_slash = '\0';
+
+    mkdir(dir, 0755);
+
+    // ─── Deduplication check ──────────────────────────────────────
+    if (object_exists(id_out)) {
+        free(full);
+        return 0;
+    }
+
+    // ─── Write to temp file first ─────────────────────────────────
+    char tmp_path[300];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+
+    FILE *fp = fopen(tmp_path, "wb");
+    if (!fp) {
+        free(full);
+        return -1;
+    }
+
+    fwrite(full, 1, full_len, fp);
+    fflush(fp);
+    fsync(fileno(fp));
+    fclose(fp);
+
+    // ─── Atomic rename ────────────────────────────────────────────
+    rename(tmp_path, path);
+
+    free(full);
+    return 0;
 }
 
 // Read an object from the store.
 //
 // Steps:
 //   1. Build the file path from the hash using object_path()
-//   2. Open and read the entire file
-//   3. Parse the header to extract the type string and size
+//   2. Open and read the entire file//   3. Parse the header to extract the type string and size
 //   4. Verify integrity: recompute the SHA-256 of the file contents
 //      and compare to the expected hash (from *id). Return -1 if mismatch.
 //   5. Set *type_out to the parsed ObjectType
@@ -112,8 +170,7 @@ int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out
 //
 // HINTS - Useful syscalls and functions for this phase:
 //   - object_path        : getting the target file path
-//   - fopen, fread, fseek: reading the file into memory
-//   - memchr             : safely finding the '\0' separating header and data
+//   - fopen, fread, fseek: reading the file into memory//   - memchr             : safely finding the '\0' separating header and data
 //   - strncmp            : parsing the type string ("blob", "tree", "commit")
 //   - compute_hash       : re-hashing the read data for integrity verification
 //   - memcmp             : comparing the computed hash against the requested hash
@@ -121,8 +178,66 @@ int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out
 //
 // The caller is responsible for calling free(*data_out).
 // Returns 0 on success, -1 on error (file not found, corrupt, etc.).
-int object_read(const ObjectID *id, ObjectType *type_out, void **data_out, size_t *len_out) {
-    // TODO: Implement
-    (void)id; (void)type_out; (void)data_out; (void)len_out;
-    return -1;
+
+int object_read(const ObjectID *id, ObjectType *type_out, void **data_out, size_t *len_out)
+{
+    if (!id || !data_out || !len_out) return -1;
+
+    // 1. Convert hash → hex string
+    char hex[HASH_HEX_SIZE + 1];
+    hash_to_hex(id, hex);
+
+    // 2. Build file path: .pes/objects/xx/yyyy...
+    char path[256];
+    snprintf(path, sizeof(path), "%s/%.2s/%s", OBJECTS_DIR, hex, hex + 2);
+
+    // 3. Open file
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1;
+
+    // 4. Read file into memory
+    fseek(fp, 0, SEEK_END);
+    long fsize = ftell(fp);
+    rewind(fp);
+
+    char *buffer = malloc(fsize);
+    if (!buffer) {
+        fclose(fp);
+        return -1;
+    }
+
+    fread(buffer, 1, fsize, fp);
+    fclose(fp);
+
+    // 5. Verify SHA256 (CRITICAL)
+    ObjectID computed;
+    SHA256((unsigned char *)buffer, fsize, computed.hash);
+
+    if (memcmp(computed.hash, id->hash, HASH_SIZE) != 0) {
+        free(buffer);
+        return -1;
+    }
+
+    // 6. Parse header: "blob <size>\0"
+    char *data_start = memchr(buffer, '\0', fsize);
+    if (!data_start) {
+        free(buffer);
+        return -1;
+    }
+
+    data_start++; // move past '\0'
+
+    size_t header_len = data_start - buffer;
+    size_t data_len = fsize - header_len;
+
+    // 7. Set outputs
+    *data_out = malloc(data_len);
+    memcpy(*data_out, data_start, data_len);
+    *len_out = data_len;
+
+    if (type_out)
+        *type_out = OBJ_BLOB;  // Phase 1 only deals with blobs
+
+    free(buffer);
+    return 0;
 }
