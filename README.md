@@ -29,10 +29,10 @@ Each file (blob) is stored based on its hash, ensuring deduplication and integri
 - Supports blob creation and retrieval
 
 ### Screenshot 1A — ./test_objects passing
-1A
+![Phase 1A](screenshots/phase1_A.png)
 
 ### Screenshot 1B — Object directory structure
-1B
+![Phase 1B](screenshots/phase1_B.png)
 
 ---
 
@@ -48,10 +48,10 @@ They map filenames → blob/tree hashes.
 - Deterministic serialization
 
 ### Screenshot 2A — ./test_tree passing
-2A
+![Phase 2A](screenshots/phase2_A.png)
 
 ### Screenshot 2B — Raw tree object
-2B
+![Phase 2B](screenshots/phase2_B.png)
 
 ---
 
@@ -66,10 +66,10 @@ The index acts as a staging area between working directory and repository.
 - Supports add and status operations
 
 ### Screenshot 3A — add + status flow
-3A
+![Phase 3A](screenshots/phase3_A.png)
 
 ### Screenshot 3B — .pes/index file
-3B
+![Phase 3B](screenshots/phase3_B.png)
 
 ---
 
@@ -85,13 +85,13 @@ Commits capture snapshots of the repository using trees and parent links.
 - HEAD updates after commit
 
 ### Screenshot 4A — commit log output
-4A
+![Phase 4A](screenshots/phase4_A.png)
 
 ### Screenshot 4B — object growth
-4B
+![Phase 4B](screenshots/phase4_B.png)
 
 ### Screenshot 4C — HEAD and branch pointer
-4C
+![Phase 4C](screenshots/phase4_C.png)
 
 ---
 
@@ -105,7 +105,8 @@ End-to-end validation of full VCS pipeline:
 - log
 
 ### Screenshot — Integration test result
-Integration
+![Integration Test](screenshots/integration_test-1.png)
+![Integration Test](screenshots/integration_test-2.png)
 
 ---
 
@@ -136,8 +137,6 @@ ref: refs/heads/<branch>
 
 ## Q5.2 — Detecting dirty working directory
 
-To prevent data loss during checkout:
-
 ### Method:
 For each tracked file:
 - Compare working directory file hash vs index hash  
@@ -163,7 +162,6 @@ HEAD directly points to commit hash instead of branch.
 - Commits become orphaned
 
 ### Recovery:
-Create branch manually:
 
 echo "<commit-hash>" > .pes/refs/heads/recover
 
@@ -215,5 +213,3 @@ Then checkout branch.
 - All required screenshots included
 - Integration test passed
 - Analysis questions completed
-
-
